@@ -1,0 +1,17 @@
+#!/bin/sh
+# adb tiruan untuk menguji droidpilot tanpa emulator.
+shift 2
+[ -n "$FAKE_LOG" ] && echo "$*" >> "$FAKE_LOG"
+case "$*" in
+  version|"emu kill") echo ok ;;
+  get-state) echo device ;;
+  install*) echo Success ;;
+  *resolve-activity*) echo "priority=0"; echo "com.contoh.app/.MainActivity" ;;
+  *"am start"*) echo "Status: ok" ;;
+  *"uiautomator dump"*) echo "UI hierchary dumped" ;;
+  "exec-out cat"*) echo '<?xml version="1.0"?><hierarchy><node class="android.widget.Button" text="Masuk" resource-id="com.contoh.app:id/login" content-desc="" clickable="true" bounds="[100,200][300,280]"/></hierarchy>' ;;
+  "exec-out screencap -p") printf '\211PNG\r\n\032\n' ;;
+  "logcat -b crash -d") [ -n "$FAKE_CRASH" ] && echo "E AndroidRuntime: Process: com.contoh.app, PID: 42" ;;
+  *"wm size"*) echo "Physical size: 1080x2400" ;;
+esac
+exit 0

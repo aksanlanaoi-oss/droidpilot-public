@@ -1,0 +1,49 @@
+name: Uji emulator asli
+on: workflow_dispatch
+
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Aktifkan KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pasang alat
+        run: |
+          sudo apt-get update && sudo apt-get install -y slsh libpulse0
+          cargo build --release
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
+          echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.android/avd"
+      - name: Siapkan emulator
+        run: |
+          yes | droidpilot setup --google
+          # Hanya diagnosis; kegagalan nyata akan muncul di langkah "start" beserta lognya.
+          droidpilot doctor || echo "::warning::doctor melaporkan masalah, lanjut ke start"
+      - name: Nyalakan emulator
+        run: droidpilot start --google --timeout 600
+      - name: Uji semua APK di folder apk/
+        run: |
+          shopt -s nullglob
+          apks=(apk/*.apk)
+          [ ${#apks[@]} -gt 0 ] || { echo "Tidak ada APK di folder apk/"; exit 1; }
+          aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
+          gagal=0
+          for f in "${apks[@]}"; do
+            pkg=$("$aapt" dump badging "$f" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+            echo "== $f ($pkg)"
+            slsh tests/smoke.sl "$f" "$pkg" || gagal=1
+          done
+          exit $gagal
+      - name: Logcat native libs bila gagal
+        if: failure()
+        run: |
+          adb=$(command -v adb || echo "$ANDROID_HOME/platform-tools/adb")
+          "$adb" logcat -d | grep -E 'NativeLibraryHelper|extractNativeLibs' || true
+      - name: Log emulator bila gagal
+        if: failure()
+        run: tail -n 100 /tmp/droidpilot-5554.log || true
